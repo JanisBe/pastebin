@@ -1,10 +1,139 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="pl">
 <head>
-  <meta charset="UTF-8">
-  <title>$Title$</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Java Pastebin Private</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-okaidia.min.css" rel="stylesheet" />
+    <style>
+        :root { --bg: #f0f2f5; --card: #ffffff; --primary: #007bff; --danger: #dc3545; --success: #28a745; }
+        body { font-family: 'Segoe UI', Tahoma, sans-serif; background: var(--bg); max-width: 1000px; margin: 0 auto; padding: 20px; color: #333; }
+        .card { background: var(--card); padding: 20px; margin-bottom: 25px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+
+        /* Styl dla pól edycji */
+        textarea {
+            width: 100%; height: 300px; font-family: 'Consolas', 'Monaco', monospace;
+            padding: 15px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box;
+            background: #272822; color: #f8f8f2; font-size: 14px; line-height: 1.5;
+            tab-size: 4; white-space: pre; overflow-x: auto;
+        }
+        input[type="text"] { width: 100%; padding: 12px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 4px; font-size: 16px; box-sizing: border-box; }
+
+        /* Akcje i przyciski */
+        .actions { margin-top: 15px; display: flex; gap: 10px; justify-content: flex-end; }
+        button { padding: 10px 20px; border: none; border-radius: 4px; cursor: pointer; font-weight: 600; color: white; transition: 0.2s; }
+        .btn-add { background: var(--success); width: 100%; margin-top: 10px; }
+        .btn-edit { background: var(--primary); }
+        .btn-save { background: var(--success); }
+        .btn-delete { background: var(--danger); }
+        button:hover { filter: brightness(90%); }
+
+        /* Styl dla Prism */
+        pre { margin: 10px 0; border-radius: 4px; max-height: 500px; overflow: auto; }
+        small { color: #888; display: block; margin-bottom: 10px; }
+        .hidden { display: none; }
+    </style>
 </head>
 <body>
-$END$
+
+<header>
+    <h1>☕ My Java Pastes</h1>
+</header>
+
+<div class="card">
+    <input type="text" id="newTitle" placeholder="Tytuł (np. Klasa pomocnicza do SQL)">
+    <textarea id="newContent" spellcheck="false" placeholder="Wklej kod Java tutaj..."></textarea>
+    <button class="btn-add" onclick="createPaste()">Zapisz nową pastę</button>
+</div>
+
+<div id="pastes-list">
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-java.min.js"></script>
+
+<script>
+    const API_URL = '/pastes';
+
+    async function loadPastes() {
+        const res = await fetch(API_URL);
+        const data = await res.json();
+        const list = document.getElementById('pastes-list');
+        list.innerHTML = '';
+
+        data.sort((a,b) => b.id - a.id).forEach(paste => {
+            const div = document.createElement('div');
+            div.className = 'card';
+            div.innerHTML = `
+                    <div id="view-mode-${paste.id}">
+                        <h3 style="margin:0">${paste.title || 'Bez tytułu'}</h3>
+                        <small>Utworzono: ${new Date(paste.createdAt).toLocaleString()}</small>
+                        <pre><code class="language-java">${escapeHtml(paste.content)}</code></pre>
+                    </div>
+
+                    <div id="edit-mode-${paste.id}" class="hidden">
+                        <input type="text" id="edit-title-${paste.id}" value="${paste.title || ''}">
+                        <textarea id="edit-content-${paste.id}" spellcheck="false">${paste.content}</textarea>
+                    </div>
+
+                    <div class="actions">
+                        <button id="btn-edit-${paste.id}" class="btn-edit" onclick="toggleEdit(${paste.id}, true)">Edytuj</button>
+                        <button id="btn-save-${paste.id}" class="btn-save hidden" onclick="updatePaste(${paste.id})">Zapisz zmiany</button>
+                        <button class="btn-delete" onclick="deletePaste(${paste.id})">Usuń</button>
+                    </div>
+                `;
+            list.appendChild(div);
+        });
+        Prism.highlightAll();
+    }
+
+    function toggleEdit(id, isEditing) {
+        document.getElementById(`view-mode-${id}`).classList.toggle('hidden', isEditing);
+        document.getElementById(`edit-mode-${id}`).classList.toggle('hidden', !isEditing);
+        document.getElementById(`btn-edit-${id}`).classList.toggle('hidden', isEditing);
+        document.getElementById(`btn-save-${id}`).classList.toggle('hidden', !isEditing);
+    }
+
+    async function createPaste() {
+        const title = document.getElementById('newTitle').value;
+        const content = document.getElementById('newContent').value;
+        if(!content) return alert("Treść jest pusta!");
+
+        await fetch(API_URL, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ title, content })
+        });
+        document.getElementById('newTitle').value = '';
+        document.getElementById('newContent').value = '';
+        loadPastes();
+    }
+
+    async function updatePaste(id) {
+        const title = document.getElementById(`edit-title-${id}`).value;
+        const content = document.getElementById(`edit-content-${id}`).value;
+
+        await fetch(`${API_URL}/${id}`, {
+            method: 'PUT',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ title, content })
+        });
+        loadPastes();
+    }
+
+    async function deletePaste(id) {
+        if(!confirm("Usunąć ten wpis na stałe?")) return;
+        await fetch(`${API_URL}/${id}`, { method: 'DELETE' });
+        loadPastes();
+    }
+
+    function escapeHtml(text) {
+        const div = document.createElement('div');
+        div.innerText = text;
+        return div.innerHTML;
+    }
+
+    loadPastes();
+</script>
 </body>
 </html>
